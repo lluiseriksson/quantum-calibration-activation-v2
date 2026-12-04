@@ -1,0 +1,42 @@
+name: Verify Quantum Calibration Activation v2
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Lean 4.36.0 via elan
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.36.0
+          echo "$HOME/.elan/bin" >> $GITHUB_PATH
+
+      - name: Compile Lean 4 formalization (-DwarningAsError=true) & audit axioms
+        run: |
+          lean --version
+          LEAN_PATH=lean lean -DwarningAsError=true -o lean/QuantumCalibrationV2.olean lean/QuantumCalibrationV2.lean
+          LEAN_PATH=lean lean lean/AuditAxioms.lean | tee axiom_audit.log
+          ! grep -q "sorryAx" axiom_audit.log
+          ! grep -q "Lean.ofReduceBool" axiom_audit.log
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install verification dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy scipy sympy pytest
+
+      - name: Run AST-audited zero-float verifier (15 exact-Q certs + 24/24 red-team)
+        run: python scripts/verify_calibration_v2.py
+
+      - name: Run full pytest suite (incl. SymPy n=3 SOS & unitary circuit replay)
+        run: pytest -v tests/test_calibration_v2.py
